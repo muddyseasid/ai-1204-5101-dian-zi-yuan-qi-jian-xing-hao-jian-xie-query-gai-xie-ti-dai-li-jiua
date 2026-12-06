@@ -49,8 +49,15 @@ class BomSynonymGraphService:
                 ",".join(query.lookup_seeds),
                 query.package_spec.canonical_code if query.package_spec else "",
                 f"{query.voltage_v:.4g}" if query.voltage_v is not None else "",
+                f"{query.power_rating.si_value:.6g}" if query.power_rating is not None else "",
+                f"{query.current_rating.si_value:.6g}" if query.current_rating is not None else "",
+                f"{query.tolerance_pct:.4g}" if query.tolerance_pct is not None else "",
                 query.dielectric,
                 query.temp_spec.grade.value if query.temp_spec else "UNKNOWN",
+                query.primary_quantity.dimension if query.primary_quantity else "",
+                f"{query.primary_quantity.si_value:.9g}" if query.primary_quantity else "",
+                f"relax={1 if self._config.enable_rating_relaxation else 0}",
+                f"cap={self._config.max_relaxed_spec_seeds}",
             ]
         )
         return (edition.edition_id, edition.config_hash, spec_sig)

@@ -16,7 +16,10 @@
     "hop_decay": 0.86,
     "min_cumulative_weight": 0.25,
     "enforce_electrical_guard": true,
-    "cache_max_entries": 256
+    "cache_max_entries": 256,
+    "enable_rating_relaxation": true,
+    "max_relaxed_spec_seeds": 6,
+    "rating_relaxation_seed_decay": 0.85
   },
   "compliance_gate": {
     "block_statuses": ["EOL", "PROHIBITED", "ROHS_RESTRICTED"],
@@ -35,7 +38,9 @@
     "min_margin_for_accept": 0.05,
     "temp_grade_mismatch_penalty": 2.4,
     "nrnd_warning_penalty": 0.9,
-    "package_match_bonus": 0.75
+    "package_match_bonus": 0.75,
+    "rating_relaxation_penalty": 0.9,
+    "automotive_grade_tier_ordering": true
   },
   "release_ctrl": {
     "default_canary_salt": "bom-lexicon-canary-v1",

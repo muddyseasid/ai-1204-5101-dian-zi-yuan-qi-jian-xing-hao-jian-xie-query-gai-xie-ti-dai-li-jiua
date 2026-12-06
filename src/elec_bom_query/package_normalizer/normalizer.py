@@ -230,6 +230,53 @@ def parse_voltage(text: str) -> float | None:
     return val
 
 
+def parse_power(text: str) -> ElectricalQuantity | None:
+    """Parse power ratings (2W, 0.5W, 500mW, 1/2W) into SI watts."""
+    cleaned = text.strip()
+    m_frac = re.match(r"^(\d+)/(\d+)w$", cleaned, re.IGNORECASE)
+    if m_frac:
+        denominator = float(m_frac.group(2))
+        if denominator <= 0:
+            return None
+        si_val = float(m_frac.group(1)) / denominator
+        return ElectricalQuantity(
+            dimension="POWER",
+            si_value=si_val,
+            canonical_display=f"{_format_number(si_val)}W",
+            raw_source=text,
+        )
+    m = re.match(r"^(\d+(?:\.\d+)?)(m)?w$", cleaned, re.IGNORECASE)
+    if not m:
+        return None
+    si_val = float(m.group(1)) * (1e-3 if (m.group(2) or "").lower() == "m" else 1.0)
+    if si_val <= 0:
+        return None
+    if si_val < 1.0:
+        disp = f"{_format_number(si_val * 1e3)}mW"
+    else:
+        disp = f"{_format_number(si_val)}W"
+    return ElectricalQuantity(dimension="POWER", si_value=si_val, canonical_display=disp, raw_source=text)
+
+
+def parse_current(text: str) -> ElectricalQuantity | None:
+    """Parse current ratings (500mA, 3A, 10uA) into SI amperes."""
+    m = re.match(r"^(\d+(?:\.\d+)?)(u|m)?a$", text.strip(), re.IGNORECASE)
+    if not m:
+        return None
+    prefix = (m.group(2) or "").lower()
+    scale = {"": 1.0, "m": 1e-3, "u": 1e-6}[prefix]
+    si_val = float(m.group(1)) * scale
+    if si_val <= 0:
+        return None
+    if si_val >= 1.0:
+        disp = f"{_format_number(si_val)}A"
+    elif si_val >= 1e-3:
+        disp = f"{_format_number(si_val * 1e3)}mA"
+    else:
+        disp = f"{_format_number(si_val * 1e6)}uA"
+    return ElectricalQuantity(dimension="CURRENT", si_value=si_val, canonical_display=disp, raw_source=text)
+
+
 def parse_tolerance(text: str) -> float | None:
     cleaned = text.strip().upper()
     if cleaned in TOLERANCE_CODE_MAP:
@@ -238,17 +285,68 @@ def parse_tolerance(text: str) -> float | None:
     return float(m.group(1)) if m else None
 
 
-def parse_temp_spec(token: PartToken) -> TempRangeSpec | None:
-    """Normalize temperature range strings and qualification keywords to TempGrade."""
+def _normalize_keyword(token_text: str) -> str:
+    """Strip separators/case for tolerant keyword comparison (AEC-Q200 ~ AECQ200)."""
+    return re.sub(r"[^0-9A-Z一-鿿]", "", token_text.upper())
+
+
+def _builtin_temp_keyword_match(upper: str, raw_surface: str) -> TempRangeSpec | None:
+    if upper in ("AEC-Q200", "AECQ200", "AEC-Q100", "AECQ100", "AUTOMOTIVE") or raw_surface == "车规":
+        return TempRangeSpec(TempGrade.AUTOMOTIVE_G1, -40, 125, aec_qualified=True, raw_source=raw_surface)
+    if upper == "INDUSTRIAL" or raw_surface == "工业级":
+        return TempRangeSpec(TempGrade.INDUSTRIAL, -40, 85, aec_qualified=False, raw_source=raw_surface)
+    if upper == "COMMERCIAL" or raw_surface == "商业级":
+        return TempRangeSpec(TempGrade.COMMERCIAL, 0, 70, aec_qualified=False, raw_source=raw_surface)
+    if upper == "MILITARY" or raw_surface == "军品":
+        return TempRangeSpec(TempGrade.MILITARY, -55, 125, aec_qualified=False, raw_source=raw_surface)
+    return None
+
+
+def _grade_from_rule_name(name: str) -> TempGrade:
+    try:
+        return TempGrade(str(name).strip().upper())
+    except ValueError:
+        return TempGrade.UNKNOWN
+
+
+def parse_temp_spec(token: PartToken, rules: Any = None) -> TempRangeSpec | None:
+    """Normalize temperature range strings and qualification keywords to TempGrade.
+
+    When edition-scoped ``temp_grade_rules`` are supplied (dictionary-driven automotive
+    zone rules), keyword and threshold mapping is resolved from them first; the built-in
+    table remains the deterministic fallback for editions without the section.
+    """
     upper = token.normalized_text.strip().upper()
-    if upper in ("AEC-Q200", "AECQ200", "AEC-Q100", "AECQ100", "AUTOMOTIVE") or token.raw_surface == "车规":
-        return TempRangeSpec(TempGrade.AUTOMOTIVE_G1, -40, 125, aec_qualified=True, raw_source=token.raw_surface)
-    if upper == "INDUSTRIAL" or token.raw_surface == "工业级":
-        return TempRangeSpec(TempGrade.INDUSTRIAL, -40, 85, aec_qualified=False, raw_source=token.raw_surface)
-    if upper == "COMMERCIAL" or token.raw_surface == "商业级":
-        return TempRangeSpec(TempGrade.COMMERCIAL, 0, 70, aec_qualified=False, raw_source=token.raw_surface)
-    if upper == "MILITARY" or token.raw_surface == "军品":
-        return TempRangeSpec(TempGrade.MILITARY, -55, 125, aec_qualified=False, raw_source=token.raw_surface)
+    raw = token.raw_surface
+
+    if rules:
+        keyword_hit: TempRangeSpec | None = None
+        normalized_upper = _normalize_keyword(upper)
+        normalized_raw = _normalize_keyword(raw)
+        for rule in rules:
+            rule_keywords = getattr(rule, "keywords", ()) or ()
+            matched_keyword = False
+            for kw in rule_keywords:
+                kw_norm = _normalize_keyword(str(kw))
+                if kw_norm and (kw_norm == normalized_upper or kw_norm == normalized_raw or kw_norm == upper):
+                    matched_keyword = True
+                    break
+            if matched_keyword:
+                grade = _grade_from_rule_name(getattr(rule, "grade", "UNKNOWN"))
+                keyword_hit = TempRangeSpec(
+                    grade=grade,
+                    min_c=getattr(rule, "min_c", None),
+                    max_c=getattr(rule, "max_c", None),
+                    aec_qualified=bool(getattr(rule, "aec_qualified", False)) or grade == TempGrade.AUTOMOTIVE_G1,
+                    raw_source=raw,
+                )
+                break
+        if keyword_hit is not None:
+            return keyword_hit
+
+    builtin_keyword = _builtin_temp_keyword_match(upper, raw)
+    if builtin_keyword is not None:
+        return builtin_keyword
 
     m = re.match(r"^(-?\d{1,3})C?(?:~|-)\+?(\d{1,3})C?$", upper)
     if not m:
@@ -256,6 +354,29 @@ def parse_temp_spec(token: PartToken) -> TempRangeSpec | None:
     low, high = int(m.group(1)), int(m.group(2))
     if low > high:
         low, high = high, low
+
+    if rules:
+        reached: list[TempRangeSpec] = []
+        for rule in rules:
+            r_min = getattr(rule, "min_c", None)
+            r_max = getattr(rule, "max_c", None)
+            if r_min is None or r_max is None:
+                continue
+            # Threshold semantics: the query envelope must reach the rule's boundary extremes.
+            if low <= int(r_min) and high >= int(r_max):
+                grade = _grade_from_rule_name(getattr(rule, "grade", "UNKNOWN"))
+                reached.append(
+                    TempRangeSpec(
+                        grade=grade,
+                        min_c=low,
+                        max_c=high,
+                        aec_qualified=bool(getattr(rule, "aec_qualified", False)) or grade == TempGrade.AUTOMOTIVE_G1,
+                        raw_source=raw,
+                    )
+                )
+        if reached:
+            return max(reached, key=lambda spec: spec.grade.severity_rank)
+
     if low <= -55 and high >= 125:
         grade = TempGrade.MILITARY
     elif low <= -40 and high >= 125:
@@ -264,12 +385,13 @@ def parse_temp_spec(token: PartToken) -> TempRangeSpec | None:
         grade = TempGrade.INDUSTRIAL
     else:
         grade = TempGrade.COMMERCIAL
-    return TempRangeSpec(grade=grade, min_c=low, max_c=high, aec_qualified=False, raw_source=token.raw_surface)
+    return TempRangeSpec(grade=grade, min_c=low, max_c=high, aec_qualified=False, raw_source=raw)
 
 
 def normalize_token_result(
     tok_result: TokenizationResult,
     policy: NormalizerPolicy | None = None,
+    temp_rules: Any = None,
 ) -> NormalizedPartQuery:
     """Build a canonical structured BOM query from tokenized segments."""
     cfg = policy or NormalizerPolicy()
@@ -279,6 +401,8 @@ def normalize_token_result(
     pkg_spec: PackageSpec | None = None
     quantity: ElectricalQuantity | None = None
     voltage_v: float | None = None
+    power_rating: ElectricalQuantity | None = None
+    current_rating: ElectricalQuantity | None = None
     tolerance_pct: float | None = None
     dielectric = ""
     temp_spec: TempRangeSpec | None = None
@@ -332,6 +456,30 @@ def normalize_token_result(
                 notes.append(NormalizationNote("voltage_v", tok.raw_surface, f"{_format_number(parsed_v)}V", "voltage_si"))
                 continue
 
+        if tok.kind == TokenKind.POWER:
+            parsed_power = parse_power(norm_t)
+            if parsed_power is not None:
+                power_rating = parsed_power
+                recognized_tokens += 1
+                notes.append(
+                    NormalizationNote(
+                        "power_rating", tok.raw_surface, f"{_format_number(parsed_power.si_value)}W", "power_si"
+                    )
+                )
+                continue
+
+        if tok.kind == TokenKind.CURRENT:
+            parsed_current = parse_current(norm_t)
+            if parsed_current is not None:
+                current_rating = parsed_current
+                recognized_tokens += 1
+                notes.append(
+                    NormalizationNote(
+                        "current_rating", tok.raw_surface, f"{_format_number(parsed_current.si_value)}A", "current_si"
+                    )
+                )
+                continue
+
         if tok.kind == TokenKind.TOLERANCE:
             parsed_tol = parse_tolerance(norm_t)
             if parsed_tol is not None:
@@ -341,7 +489,7 @@ def normalize_token_result(
                 continue
 
         if tok.kind in (TokenKind.TEMP_RANGE, TokenKind.TEMP_GRADE):
-            parsed_temp = parse_temp_spec(tok)
+            parsed_temp = parse_temp_spec(tok, temp_rules)
             if parsed_temp is not None:
                 if temp_spec is None or parsed_temp.grade.severity_rank > temp_spec.grade.severity_rank:
                     temp_spec = parsed_temp
@@ -416,6 +564,8 @@ def normalize_token_result(
         package_spec=pkg_spec,
         primary_quantity=quantity,
         voltage_v=voltage_v,
+        power_rating=power_rating,
+        current_rating=current_rating,
         tolerance_pct=tolerance_pct,
         dielectric=dielectric,
         temp_spec=temp_spec,

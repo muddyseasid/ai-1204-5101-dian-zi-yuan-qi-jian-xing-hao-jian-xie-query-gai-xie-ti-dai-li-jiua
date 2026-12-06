@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Iterable
+from typing import Any, Iterable
 
 from ..part_tokenizer.contracts import TokenizationResult
 from .contracts import NormalizedPartQuery, NormalizerPolicy, TempGrade
@@ -19,9 +19,18 @@ class PackageNormalizerService:
     def policy(self) -> NormalizerPolicy:
         return self._policy
 
-    def normalize(self, token_result: TokenizationResult) -> NormalizedPartQuery:
-        """Convert a TokenizationResult into a NormalizedPartQuery."""
-        return normalize_token_result(token_result, self._policy)
+    def normalize(self, token_result: TokenizationResult, edition: Any | None = None) -> NormalizedPartQuery:
+        """Convert a TokenizationResult into a NormalizedPartQuery.
+
+        When an ``EditionSnapshot`` is supplied, its dictionary-versioned
+        ``temp_grade_rules`` drive automotive/industrial zone resolution; otherwise the
+        built-in threshold table is used.
+        """
+        temp_rules = None
+        payload = getattr(edition, "payload", None)
+        if payload is not None:
+            temp_rules = getattr(payload, "temp_grade_rules", None)
+        return normalize_token_result(token_result, self._policy, temp_rules=temp_rules)
 
     def normalize_batch(self, token_results: Iterable[TokenizationResult]) -> list[NormalizedPartQuery]:
         """Normalize a batch of tokenized queries."""
@@ -43,6 +52,10 @@ class PackageNormalizerService:
             parts.append("QTY=" + query.primary_quantity.canonical_display)
         if query.voltage_v is not None:
             parts.append(f"V={query.voltage_v:.4g}")
+        if query.power_rating is not None:
+            parts.append(f"P={query.power_rating.si_value:.6g}W")
+        if query.current_rating is not None:
+            parts.append(f"I={query.current_rating.si_value:.6g}A")
         if query.dielectric:
             parts.append("DIEL=" + query.dielectric)
         if query.temp_spec and query.temp_spec.grade != TempGrade.UNKNOWN:

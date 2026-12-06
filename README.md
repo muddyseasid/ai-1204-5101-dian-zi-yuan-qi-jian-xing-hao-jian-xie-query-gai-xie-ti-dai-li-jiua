@@ -7,10 +7,10 @@
 ## 核心能力
 
 - **M1 `part_tokenizer`**：多字节 CJK、全角字符、电学连字（`℃`/`㎌`/`Ω`/`μ`）及零宽字符清洗切分，精确保留原文字符级与 UTF-8 字节级 Offset 映射。
-- **M2 `package_normalizer`**：SMD 英制/公制封装换算（如 `2012M <-> 0805`）、IC 封装别名归一、被动器件 SI 单位与 EIA 三位码解析（`0.1uF`/`100nF`/`104K`、`4K7`/`4.7kΩ`、`2R2`），以及工作温区与车规等级（AEC-Q200/Q100）归一。
-- **M3 `bom_synonym_graph`**：基于活跃词典版本编译双向替代料同义图，采用 Tarjan 强连通分量检测与路径祖先防环机制消除同义环，通过受控束搜索（Beam Search）与电学参数兼容护栏防止扇出爆炸与耐压/介质降级漂移。
+- **M2 `package_normalizer`**：SMD 英制/公制封装换算（如 `2012M <-> 0805`）、IC 封装别名归一、被动器件 SI 单位与 EIA 三位码解析（`0.1uF`/`100nF`/`104K`、`4K7`/`4.7kΩ`、`2R2`），功率/电流额定归一（`2W`/`500mA` -> SI W/A 并计入覆盖率），以及工作温区与车规等级（AEC-Q200/Q100）归一；温区规则可随词典世代 `temp_grade_rules` 更新。
+- **M3 `bom_synonym_graph`**：基于活跃词典版本编译双向替代料同义图，采用 Tarjan 强连通分量检测与路径祖先防环机制消除同义环，通过受控束搜索（Beam Search）与电学参数兼容护栏防止扇出爆炸与耐压/介质降级漂移；功率、电流、耐压归一后按“候选 ≥ 请求”做向上有效匹配，高额定同规格可救紧缺料，放宽种子受预算/衰减约束并记录 `relaxed_seeds`。
 - **M4 `eol_compliance_gate`**：按版本化规则执行停产（EOL）、禁用（PROHIBITED）、RoHS 不合规与不推荐新设计（NRND）拦截，严格按 UTC 半开生效窗 `[effective_from, effective_until)` 与严重度优先级生成结构化拦截单。
-- **M5 `temp_grade_ranker`**：基于最大偏移 Log-Sum-Exp 的数值稳定温度缩放 Softmax、验证集 NLL 温度校准与 ECE/Brier 指标评估，以及基于自由能与最大 Logit 的 OOD / 低覆盖拒识门控。
+- **M5 `temp_grade_ranker`**：基于最大偏移 Log-Sum-Exp 的数值稳定温度缩放 Softmax、验证集 NLL 温度校准与 ECE/Brier 指标评估，以及基于自由能与最大 Logit 的 OOD / 低覆盖拒识门控；车规诉求下终排以等级充分性分层（工业料可留树但不得排在车规料前），输出熵宽置信带，并按词典 `config_hash` 缓存、换版即失效重算。
 - **M6 `lexicon_release_ctrl`**：SQLite WAL 模式下的词典世代管理、乐观锁提交（`expected_version`）、确定性灰度切流（Canary Split）、版本回滚与规范化 `config_hash` 广播。
 - **M7 `rewrite_audit_log`**：每次改写执行的 WAL 审计台账持久化、临时文件 `fsync + os.replace` 原子 JSON 导出，以及跨词典版本的确定性回放核验。
 

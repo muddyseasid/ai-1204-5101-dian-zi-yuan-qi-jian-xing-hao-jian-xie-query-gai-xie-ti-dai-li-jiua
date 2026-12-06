@@ -17,6 +17,9 @@ class GraphSearchConfig:
     min_cumulative_weight: float = 0.25
     enforce_electrical_guard: bool = True
     cache_max_entries: int = 256
+    enable_rating_relaxation: bool = True
+    max_relaxed_spec_seeds: int = 6
+    rating_relaxation_seed_decay: float = 0.85
 
     @classmethod
     def from_dict(cls, data: dict[str, Any] | None) -> "GraphSearchConfig":
@@ -30,6 +33,9 @@ class GraphSearchConfig:
             min_cumulative_weight=max(0.0, min(1.0, float(data.get("min_cumulative_weight", 0.25)))),
             enforce_electrical_guard=bool(data.get("enforce_electrical_guard", True)),
             cache_max_entries=max(8, int(data.get("cache_max_entries", 256))),
+            enable_rating_relaxation=bool(data.get("enable_rating_relaxation", True)),
+            max_relaxed_spec_seeds=max(0, int(data.get("max_relaxed_spec_seeds", 6))),
+            rating_relaxation_seed_decay=max(0.05, min(1.0, float(data.get("rating_relaxation_seed_decay", 0.85)))),
         )
 
 
@@ -46,6 +52,46 @@ class GraphEdge:
     voltage_v: float = 0.0
     dielectric: str = ""
     is_reverse_synthesized: bool = False
+    power_w: float = 0.0
+    current_a: float = 0.0
+
+
+@dataclass(frozen=True)
+class RatingDimensionGap:
+    """One upward-rating relaxation dimension (candidate rating >= requested rating)."""
+
+    dimension: str
+    requested_si: float
+    candidate_si: float
+    upward_ratio: float
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "dimension": self.dimension,
+            "requested_si": round(self.requested_si, 9),
+            "candidate_si": round(self.candidate_si, 9),
+            "upward_ratio": round(self.upward_ratio, 6),
+        }
+
+
+@dataclass(frozen=True)
+class RelaxedSeedMatch:
+    """A dimension-normalized spec node resolved as an effective (possibly upward-relaxed) seed."""
+
+    spec_node: str
+    match_mode: str  # EFFECTIVE_EXACT | RATING_RELAXED
+    relaxed_dimensions: tuple[str, ...] = field(default_factory=tuple)
+    gaps: tuple[RatingDimensionGap, ...] = field(default_factory=tuple)
+    seed_weight: float = 1.0
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "spec_node": self.spec_node,
+            "match_mode": self.match_mode,
+            "relaxed_dimensions": list(self.relaxed_dimensions),
+            "gaps": [g.to_dict() for g in self.gaps],
+            "seed_weight": round(self.seed_weight, 6),
+        }
 
 
 @dataclass(frozen=True)
@@ -83,6 +129,10 @@ class RewriteNode:
     voltage_v: float = 0.0
     dielectric: str = ""
     path: tuple[str, ...] = field(default_factory=tuple)
+    power_w: float = 0.0
+    current_a: float = 0.0
+    match_mode: str = "EXACT"
+    relaxed_dimensions: tuple[str, ...] = field(default_factory=tuple)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -98,6 +148,10 @@ class RewriteNode:
             "voltage_v": self.voltage_v,
             "dielectric": self.dielectric,
             "path": list(self.path),
+            "power_w": self.power_w,
+            "current_a": self.current_a,
+            "match_mode": self.match_mode,
+            "relaxed_dimensions": list(self.relaxed_dimensions),
         }
 
 
@@ -115,6 +169,10 @@ class RewriteCandidate:
     dielectric: str = ""
     lineage_path: tuple[str, ...] = field(default_factory=tuple)
     is_direct_seed: bool = False
+    power_w: float = 0.0
+    current_a: float = 0.0
+    match_mode: str = "EXACT"
+    relaxed_dimensions: tuple[str, ...] = field(default_factory=tuple)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -128,6 +186,10 @@ class RewriteCandidate:
             "dielectric": self.dielectric,
             "lineage_path": list(self.lineage_path),
             "is_direct_seed": self.is_direct_seed,
+            "power_w": self.power_w,
+            "current_a": self.current_a,
+            "match_mode": self.match_mode,
+            "relaxed_dimensions": list(self.relaxed_dimensions),
         }
 
 
@@ -167,6 +229,8 @@ class RewriteTreeResult:
     pruned_by_electrical_guard: int
     cache_hit: bool
     cycle_report: CycleReport
+    relaxed_seeds: tuple[RelaxedSeedMatch, ...] = field(default_factory=tuple)
+    pruned_by_rating_guard: int = 0
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -178,6 +242,8 @@ class RewriteTreeResult:
             "cycle_breaks": self.cycle_breaks,
             "pruned_by_beam": self.pruned_by_beam,
             "pruned_by_electrical_guard": self.pruned_by_electrical_guard,
+            "pruned_by_rating_guard": self.pruned_by_rating_guard,
+            "relaxed_seeds": [s.to_dict() for s in self.relaxed_seeds],
             "cache_hit": self.cache_hit,
             "cycle_report": self.cycle_report.to_dict(),
         }

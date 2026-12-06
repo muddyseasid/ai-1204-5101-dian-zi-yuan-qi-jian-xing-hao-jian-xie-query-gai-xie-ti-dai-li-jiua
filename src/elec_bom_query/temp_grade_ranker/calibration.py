@@ -9,6 +9,7 @@ from ..eol_compliance_gate.contracts import ComplianceStatus, EvaluatedCandidate
 from ..package_normalizer.contracts import NormalizedPartQuery, TempGrade
 from .contracts import (
     CalibrationMetrics,
+    ConfidenceBand,
     OodAssessment,
     RankedCandidate,
     RankerConfig,
@@ -181,11 +182,24 @@ def _parse_temp_grade(name: str) -> TempGrade:
         return TempGrade.UNKNOWN
 
 
+def _relaxed_rating_dimensions(item: EvaluatedCandidate, query: NormalizedPartQuery) -> tuple[str, ...]:
+    """Return rating dimensions where the candidate is strictly higher-rated than requested."""
+    cand = item.candidate
+    relaxed: list[str] = []
+    if query.voltage_v is not None and cand.voltage_v > query.voltage_v + 1e-9:
+        relaxed.append("voltage")
+    if query.power_rating is not None and cand.power_w > query.power_rating.si_value + 1e-9:
+        relaxed.append("power")
+    if query.current_rating is not None and cand.current_a > query.current_rating.si_value + 1e-9:
+        relaxed.append("current")
+    return tuple(relaxed)
+
+
 def score_candidate_logit(
     item: EvaluatedCandidate,
     query: NormalizedPartQuery,
     config: RankerConfig,
-) -> tuple[float, bool]:
+) -> tuple[float, bool, tuple[str, ...]]:
     """Compute pre-softmax domain logit combining graph weight, temp grade, package, and compliance."""
     cand = item.candidate
     # Base score derived from cumulative synonym path weight and hop depth
@@ -213,10 +227,60 @@ def score_candidate_logit(
             gap = req_grade.severity_rank - cand_grade.severity_rank
             base_logit -= config.temp_grade_mismatch_penalty * gap
 
+    # Upward rating relaxation (higher voltage/power/current is safe but is a looser literal
+    # match): apply a deterministic per-dimension discount so a flood of relaxed candidates
+    # cannot calibrate the top choice away from the exact specification match.
+    relaxed_dims = _relaxed_rating_dimensions(item, query)
+    if relaxed_dims and config.rating_relaxation_penalty > 0.0:
+        base_logit -= config.rating_relaxation_penalty * len(relaxed_dims)
+
     if item.status == ComplianceStatus.NRND:
         base_logit -= config.nrnd_warning_penalty
 
-    return base_logit, temp_compatible
+    return base_logit, temp_compatible, relaxed_dims
+
+
+def _grade_tier(item: EvaluatedCandidate, query: NormalizedPartQuery, temp_compatible: bool) -> int:
+    """Hard ordering tier for the automotive-grade requirement.
+
+    Tier 2: grade meets the requested qualification (e.g. AUTOMOTIVE_G1/MILITARY for a
+    车规 query). Tier 1: candidate grade unknown. Tier 0: known but insufficient
+    (industrial/commercial under an automotive ask). When no grade is requested all
+    candidates share tier 2 so score/probability order is preserved.
+    """
+    req_grade = query.temp_spec.grade if query.temp_spec else TempGrade.UNKNOWN
+    if req_grade == TempGrade.UNKNOWN:
+        return 2
+    cand_grade = _parse_temp_grade(item.candidate.temp_grade)
+    if cand_grade == TempGrade.UNKNOWN:
+        return 1
+    return 2 if temp_compatible else 0
+
+
+def _build_confidence_band(
+    top_prob: float,
+    margin: float,
+    norm_entropy: float,
+    temp: float,
+    candidate_count: int,
+    grade_tier_locked: bool,
+) -> ConfidenceBand:
+    """Build a deterministic entropy-widened confidence band around the top probability."""
+    half_width = 0.5 * max(0.0, min(1.0, norm_entropy))
+    lower = max(0.0, top_prob - half_width)
+    upper = min(1.0, top_prob + half_width)
+    return ConfidenceBand(
+        level=0.95,
+        center_probability=top_prob,
+        lower_bound=lower,
+        upper_bound=upper,
+        band_width=max(0.0, upper - lower),
+        top_margin=margin,
+        normalized_entropy=norm_entropy,
+        temperature_used=temp,
+        candidate_count=candidate_count,
+        grade_tier_locked=grade_tier_locked,
+    )
 
 
 def rank_and_assess_ood(
@@ -251,12 +315,14 @@ def rank_and_assess_ood(
                 token_coverage_ratio=query.token_coverage_ratio,
                 reasons=tuple(reasons),
             ),
+            confidence_band=None,
         )
 
-    scored_rows: list[tuple[EvaluatedCandidate, float, bool]] = []
+    scored_rows: list[tuple[EvaluatedCandidate, float, bool, tuple[str, ...], int]] = []
     for item in evaluated:
-        logit, temp_ok = score_candidate_logit(item, query, config)
-        scored_rows.append((item, logit, temp_ok))
+        logit, temp_ok, relaxed_dims = score_candidate_logit(item, query, config)
+        tier = _grade_tier(item, query, temp_ok) if config.automotive_grade_tier_ordering else 2
+        scored_rows.append((item, logit, temp_ok, relaxed_dims, tier))
 
     logits = [row[1] for row in scored_rows]
     probs = stable_softmax(logits, temperature=temp)
@@ -264,13 +330,20 @@ def rank_and_assess_ood(
     max_raw_logit = max(logits)
     norm_entropy = compute_normalized_entropy(probs)
 
+    # Grade tier is the primary ordering key under a automotive requirement: an industrial
+    # substitute may stay in the delivered tree/ranking but can never precede a car-grade part.
     zipped = sorted(
         zip(scored_rows, probs),
-        key=lambda pair: (-pair[1], -pair[0][1], pair[0][0].candidate.part_code),
+        key=lambda pair: (
+            -pair[0][4],
+            -pair[1],
+            -pair[0][1],
+            pair[0][0].candidate.part_code,
+        ),
     )
 
     ranked: list[RankedCandidate] = []
-    for idx, ((item, logit, temp_ok), prob) in enumerate(zipped, 1):
+    for idx, ((item, logit, temp_ok, relaxed_dims, _tier), prob) in enumerate(zipped, 1):
         ranked.append(
             RankedCandidate(
                 rank=idx,
@@ -282,6 +355,7 @@ def rank_and_assess_ood(
                 compliance_status=item.status.value,
                 package=item.candidate.package,
                 lineage_path=item.candidate.lineage_path,
+                relaxed_dimensions=relaxed_dims,
             )
         )
 
@@ -298,6 +372,19 @@ def rank_and_assess_ood(
     top_prob = ranked[0].calibrated_probability
     second_prob = ranked[1].calibrated_probability if len(ranked) > 1 else 0.0
     margin = top_prob - second_prob
+    grade_tier_locked = (
+        config.automotive_grade_tier_ordering
+        and query.temp_spec is not None
+        and query.temp_spec.grade != TempGrade.UNKNOWN
+    )
+    band = _build_confidence_band(
+        top_prob=top_prob,
+        margin=margin,
+        norm_entropy=norm_entropy,
+        temp=temp,
+        candidate_count=len(ranked),
+        grade_tier_locked=grade_tier_locked,
+    )
 
     if is_ood:
         decision = RankingDecision.REJECT_OOD
@@ -321,4 +408,5 @@ def rank_and_assess_ood(
             token_coverage_ratio=query.token_coverage_ratio,
             reasons=tuple(ood_reasons),
         ),
+        confidence_band=band,
     )

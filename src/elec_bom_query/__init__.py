@@ -101,7 +101,7 @@ class BomRewritePipeline:
             else self.releases.resolve_edition(routing_key=routing_key)
         )
         tok_result = self.tokenizer.tokenize(raw_query)
-        norm_query = self.normalizer.normalize(tok_result)
+        norm_query = self.normalizer.normalize(tok_result, edition=edition)
         rewrite_tree = self.graph.expand(norm_query, edition)
         comp_result = self.compliance.evaluate_tree(rewrite_tree, edition, eval_time_utc=eval_time_utc)
         rank_result = self.ranker.rank(comp_result, norm_query, edition=edition)

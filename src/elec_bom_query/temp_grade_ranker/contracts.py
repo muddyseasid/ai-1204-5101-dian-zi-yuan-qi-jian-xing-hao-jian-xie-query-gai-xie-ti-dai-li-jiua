@@ -30,6 +30,8 @@ class RankerConfig:
     temp_grade_mismatch_penalty: float = 2.4
     nrnd_warning_penalty: float = 0.9
     package_match_bonus: float = 0.75
+    rating_relaxation_penalty: float = 0.9
+    automotive_grade_tier_ordering: bool = True
 
     @classmethod
     def from_dict(cls, data: dict[str, Any] | None) -> "RankerConfig":
@@ -47,6 +49,8 @@ class RankerConfig:
             temp_grade_mismatch_penalty=float(data.get("temp_grade_mismatch_penalty", 2.4)),
             nrnd_warning_penalty=float(data.get("nrnd_warning_penalty", 0.9)),
             package_match_bonus=float(data.get("package_match_bonus", 0.75)),
+            rating_relaxation_penalty=float(data.get("rating_relaxation_penalty", 0.9)),
+            automotive_grade_tier_ordering=bool(data.get("automotive_grade_tier_ordering", True)),
         )
 
 
@@ -63,6 +67,7 @@ class RankedCandidate:
     compliance_status: str
     package: str
     lineage_path: tuple[str, ...] = field(default_factory=tuple)
+    relaxed_dimensions: tuple[str, ...] = field(default_factory=tuple)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -75,6 +80,65 @@ class RankedCandidate:
             "compliance_status": self.compliance_status,
             "package": self.package,
             "lineage_path": list(self.lineage_path),
+            "relaxed_dimensions": list(self.relaxed_dimensions),
+        }
+
+
+@dataclass(frozen=True)
+class ConfidenceBand:
+    """Deterministic calibrated confidence band around the top-ranked choice.
+
+    The half-width is driven by the normalized softmax entropy (distribution ambiguity), so a
+    decisive winner gets a narrow band while a crowded/relaxed candidate pool widens it. It is
+    recomputed from scratch on every ranking execution and is edition-hash bound via the
+    ranker service cache.
+    """
+
+    level: float
+    center_probability: float
+    lower_bound: float
+    upper_bound: float
+    band_width: float
+    top_margin: float
+    normalized_entropy: float
+    temperature_used: float
+    candidate_count: int
+    grade_tier_locked: bool
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "level": self.level,
+            "center_probability": round(self.center_probability, 6),
+            "lower_bound": round(self.lower_bound, 6),
+            "upper_bound": round(self.upper_bound, 6),
+            "band_width": round(self.band_width, 6),
+            "top_margin": round(self.top_margin, 6),
+            "normalized_entropy": round(self.normalized_entropy, 6),
+            "temperature_used": round(self.temperature_used, 6),
+            "candidate_count": self.candidate_count,
+            "grade_tier_locked": self.grade_tier_locked,
+        }
+
+
+@dataclass(frozen=True)
+class RankerCacheTelemetry:
+    """Edition-bound ranker cache hit/miss and invalidation counters."""
+
+    bound_edition_id: str
+    bound_config_hash: str
+    hits: int
+    misses: int
+    invalidations: int
+    entries: int
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "bound_edition_id": self.bound_edition_id,
+            "bound_config_hash": self.bound_config_hash,
+            "hits": self.hits,
+            "misses": self.misses,
+            "invalidations": self.invalidations,
+            "entries": self.entries,
         }
 
 
@@ -135,6 +199,8 @@ class RankingResult:
     top_margin: float
     candidates: tuple[RankedCandidate, ...]
     ood_assessment: OodAssessment
+    confidence_band: ConfidenceBand | None = None
+    cache_hit: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -145,4 +211,5 @@ class RankingResult:
             "top_margin": round(self.top_margin, 6),
             "candidates": [c.to_dict() for c in self.candidates],
             "ood_assessment": self.ood_assessment.to_dict(),
+            "confidence_band": self.confidence_band.to_dict() if self.confidence_band is not None else None,
         }

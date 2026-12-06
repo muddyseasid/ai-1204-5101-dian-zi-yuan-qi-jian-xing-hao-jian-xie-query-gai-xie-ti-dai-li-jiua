@@ -27,19 +27,26 @@ class SynonymEdgeSpec:
     temp_grade: str = "UNKNOWN"
     voltage_v: float = 0.0
     dielectric: str = ""
+    power_w: float = 0.0
+    current_a: float = 0.0
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "SynonymEdgeSpec":
+        # Source/target preserve author casing: unit prefix case is semantically meaningful
+        # (``10mOHM`` is milliohm, ``10MOHM`` is megaohm). The graph compiler performs the
+        # case-folded key normalization itself.
         return cls(
-            source=str(data["source"]).strip().upper(),
-            target=str(data["target"]).strip().upper(),
+            source=str(data["source"]).strip(),
+            target=str(data["target"]).strip(),
             weight=max(0.0, min(1.0, float(data.get("weight", 0.5)))),
             bidirectional=bool(data.get("bidirectional", False)),
             relation=str(data.get("relation", "ALT")).strip().upper(),
             package=str(data.get("package", "")).strip().upper(),
             temp_grade=str(data.get("temp_grade", "UNKNOWN")).strip().upper(),
-            voltage_v=float(data.get("voltage_v", 0.0)),
+            voltage_v=float(data.get("voltage_v", 0.0) or 0.0),
             dielectric=str(data.get("dielectric", "")).strip().upper(),
+            power_w=float(data.get("power_w", 0.0) or 0.0),
+            current_a=float(data.get("current_a", 0.0) or 0.0),
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -53,6 +60,8 @@ class SynonymEdgeSpec:
             "temp_grade": self.temp_grade,
             "voltage_v": self.voltage_v,
             "dielectric": self.dielectric,
+            "power_w": self.power_w,
+            "current_a": self.current_a,
         }
 
 
@@ -132,19 +141,63 @@ class RankerPolicySpec:
 
 
 @dataclass(frozen=True)
+class TempGradeRuleSpec:
+    """Versioned automotive/industrial temperature-zone rule carried by the lexicon.
+
+    Range rules use threshold semantics identical to the built-in normalizer: a query
+    envelope ``[low, high]`` reaches the rule when ``low <= min_c`` and ``high >= max_c``.
+    Keyword rules (e.g. ``车规`` / ``AEC-Q200``) map an explicit grade token directly.
+    """
+
+    grade: str
+    min_c: int | None = None
+    max_c: int | None = None
+    aec_qualified: bool = False
+    keywords: tuple[str, ...] = field(default_factory=tuple)
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> "TempGradeRuleSpec":
+        raw_keywords = data.get("keywords", ())
+        if isinstance(raw_keywords, str):
+            keywords = tuple(k.strip() for k in raw_keywords.replace("，", ",").split(",") if k.strip())
+        else:
+            keywords = tuple(str(k).strip() for k in raw_keywords if str(k).strip())
+        min_c = data.get("min_c")
+        max_c = data.get("max_c")
+        return cls(
+            grade=str(data["grade"]).strip().upper(),
+            min_c=int(min_c) if min_c is not None else None,
+            max_c=int(max_c) if max_c is not None else None,
+            aec_qualified=bool(data.get("aec_qualified", False)),
+            keywords=keywords,
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "grade": self.grade,
+            "min_c": self.min_c,
+            "max_c": self.max_c,
+            "aec_qualified": self.aec_qualified,
+            "keywords": list(self.keywords),
+        }
+
+
+@dataclass(frozen=True)
 class EditionPayload:
     """Full immutable lexicon content stored for a single edition."""
 
     synonyms: tuple[SynonymEdgeSpec, ...] = field(default_factory=tuple)
     eol_rules: tuple[EolRuleSpec, ...] = field(default_factory=tuple)
     ranker_policy: RankerPolicySpec = field(default_factory=RankerPolicySpec)
+    temp_grade_rules: tuple[TempGradeRuleSpec, ...] = field(default_factory=tuple)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "EditionPayload":
         syns = tuple(SynonymEdgeSpec.from_dict(item) for item in data.get("synonyms", []))
         rules = tuple(EolRuleSpec.from_dict(item) for item in data.get("eol_rules", []))
         rpol = RankerPolicySpec.from_dict(data.get("ranker_policy"))
-        return cls(synonyms=syns, eol_rules=rules, ranker_policy=rpol)
+        temp_rules = tuple(TempGradeRuleSpec.from_dict(item) for item in data.get("temp_grade_rules", []))
+        return cls(synonyms=syns, eol_rules=rules, ranker_policy=rpol, temp_grade_rules=temp_rules)
 
     def to_canonical_dict(self) -> dict[str, Any]:
         sorted_syns = sorted(
@@ -155,10 +208,15 @@ class EditionPayload:
             (r.to_dict() for r in self.eol_rules),
             key=lambda x: (x["rule_id"], x["pattern"], x["effective_from"]),
         )
+        sorted_temp_rules = sorted(
+            (t.to_dict() for t in self.temp_grade_rules),
+            key=lambda x: (x["grade"], x["min_c"] if x["min_c"] is not None else 1 << 30, x["max_c"] if x["max_c"] is not None else 1 << 30),
+        )
         return {
             "synonyms": sorted_syns,
             "eol_rules": sorted_rules,
             "ranker_policy": self.ranker_policy.to_dict(),
+            "temp_grade_rules": sorted_temp_rules,
         }
 
 
@@ -182,6 +240,7 @@ class EditionSnapshot:
             "config_hash": self.config_hash,
             "synonym_count": len(self.payload.synonyms),
             "eol_rule_count": len(self.payload.eol_rules),
+            "temp_grade_rule_count": len(self.payload.temp_grade_rules),
             "created_at_utc": self.created_at_utc,
             "routed_via": self.routed_via,
         }
@@ -236,6 +295,7 @@ class EditionDiff:
     added_eol_rules: tuple[str, ...]
     removed_eol_rules: tuple[str, ...]
     ranker_policy_changed: bool
+    temp_grade_rules_changed: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -248,4 +308,5 @@ class EditionDiff:
             "added_eol_rules": list(self.added_eol_rules),
             "removed_eol_rules": list(self.removed_eol_rules),
             "ranker_policy_changed": self.ranker_policy_changed,
+            "temp_grade_rules_changed": self.temp_grade_rules_changed,
         }

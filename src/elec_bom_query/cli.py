@@ -70,6 +70,7 @@ def _run_batch_file(sample_file: Path, mode_name: str, policy_path: Path, seed_p
             "deterministic_replay_verified": replay.deterministic_verified,
             "graph_cache": pipeline.graph.cache_telemetry().to_dict(),
             "compliance_cache": pipeline.compliance.cache_telemetry().to_dict(),
+            "ranker_cache": pipeline.ranker.cache_telemetry().to_dict(),
             "results": results,
         }
 

@@ -34,5 +34,29 @@
     "query": "电感 2012M 2R2 -40~85℃",
     "eval_time_utc": "2026-06-15T08:00:00Z",
     "routing_key": "hw-team-rf"
+  },
+  {
+    "request_id": "req-norm-007",
+    "query": "功率电感 2512 2.2uH 2W 500mA 车规 -40~125℃",
+    "eval_time_utc": "2026-06-15T08:00:00Z",
+    "routing_key": "hw-team-power"
+  },
+  {
+    "request_id": "req-norm-008",
+    "query": "分流电阻 2512 10mR 1% 2W 500mA AEC-Q200",
+    "eval_time_utc": "2026-06-15T08:00:00Z",
+    "routing_key": "hw-team-analog"
+  },
+  {
+    "request_id": "req-norm-009",
+    "query": "采样电阻 1206 4.7mR 1% 1W 3A",
+    "eval_time_utc": "2026-06-15T08:00:00Z",
+    "routing_key": "hw-team-analog"
+  },
+  {
+    "request_id": "req-norm-010",
+    "query": "贴片电容 0805 100nF 50V X7R",
+    "eval_time_utc": "2026-06-15T08:00:00Z",
+    "routing_key": "hw-team-power"
   }
 ]

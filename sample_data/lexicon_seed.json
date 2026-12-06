@@ -170,7 +170,7 @@
     {
       "source": "AMS1117-3.3",
       "target": "NCP1117ST33T3G",
-      "weight": 0.90,
+      "weight": 0.9,
       "bidirectional": true,
       "relation": "LDO_ALT",
       "package": "SOT-223",
@@ -192,7 +192,7 @@
     {
       "source": "LM358DR",
       "target": "LM2904DR",
-      "weight": 0.90,
+      "weight": 0.9,
       "bidirectional": true,
       "relation": "OPAMP_WIDE_TEMP",
       "package": "SOIC-8",
@@ -236,13 +236,130 @@
     {
       "source": "LQM21PN2R2NGRD",
       "target": "MLZ2012N2R2LT000",
-      "weight": 0.90,
+      "weight": 0.9,
       "bidirectional": true,
       "relation": "EQUIVALENT_IND",
       "package": "0805",
       "temp_grade": "AUTOMOTIVE_G1",
       "voltage_v": 0.0,
       "dielectric": ""
+    },
+    {
+      "source": "IND:2512:2.2uH:2W:500mA",
+      "target": "LQM25HPN2R2MGRD",
+      "weight": 0.95,
+      "bidirectional": false,
+      "relation": "SPEC_TO_MPN",
+      "package": "2512",
+      "temp_grade": "AUTOMOTIVE_G1",
+      "voltage_v": 0.0,
+      "dielectric": "",
+      "power_w": 2.0,
+      "current_a": 0.5
+    },
+    {
+      "source": "LQM25HPN2R2MGRD",
+      "target": "SPM2512-2R2-AEC",
+      "weight": 0.93,
+      "bidirectional": true,
+      "relation": "EQUIVALENT_IND",
+      "package": "2512",
+      "temp_grade": "AUTOMOTIVE_G1",
+      "voltage_v": 0.0,
+      "dielectric": "",
+      "power_w": 2.0,
+      "current_a": 0.5
+    },
+    {
+      "source": "IND:2512:2.2uH:3W:1A",
+      "target": "MLZ2512N2R2L000",
+      "weight": 0.97,
+      "bidirectional": false,
+      "relation": "SPEC_TO_MPN",
+      "package": "2512",
+      "temp_grade": "INDUSTRIAL",
+      "voltage_v": 0.0,
+      "dielectric": "",
+      "power_w": 3.0,
+      "current_a": 1.0
+    },
+    {
+      "source": "RES:2512:10mOHM:1%:2W:500mA",
+      "target": "WSL2512R0100FEA",
+      "weight": 0.95,
+      "bidirectional": false,
+      "relation": "SPEC_TO_MPN",
+      "package": "2512",
+      "temp_grade": "AUTOMOTIVE_G1",
+      "voltage_v": 0.0,
+      "dielectric": "",
+      "power_w": 2.0,
+      "current_a": 0.5
+    },
+    {
+      "source": "WSL2512R0100FEA",
+      "target": "RL2512-10MR-AEC",
+      "weight": 0.92,
+      "bidirectional": true,
+      "relation": "EQUIVALENT_RES",
+      "package": "2512",
+      "temp_grade": "AUTOMOTIVE_G1",
+      "voltage_v": 0.0,
+      "dielectric": "",
+      "power_w": 2.0,
+      "current_a": 0.5
+    },
+    {
+      "source": "RES:2512:10mOHM:1%:3W:2A",
+      "target": "LR2512-10MR-3W",
+      "weight": 0.97,
+      "bidirectional": false,
+      "relation": "SPEC_TO_MPN",
+      "package": "2512",
+      "temp_grade": "INDUSTRIAL",
+      "voltage_v": 0.0,
+      "dielectric": "",
+      "power_w": 3.0,
+      "current_a": 2.0
+    },
+    {
+      "source": "RES:1206:4.7mOHM:1%:1W:3A",
+      "target": "RL1206-4R7M-1W",
+      "weight": 0.94,
+      "bidirectional": false,
+      "relation": "SPEC_TO_MPN",
+      "package": "1206",
+      "temp_grade": "AUTOMOTIVE_G1",
+      "voltage_v": 0.0,
+      "dielectric": "",
+      "power_w": 1.0,
+      "current_a": 3.0
+    },
+    {
+      "source": "CAP:0805:100nF:100V:X7R",
+      "target": "GRM21BR72A104KA01L",
+      "weight": 0.9,
+      "bidirectional": false,
+      "relation": "SPEC_TO_MPN",
+      "package": "0805",
+      "temp_grade": "INDUSTRIAL",
+      "voltage_v": 100.0,
+      "dielectric": "X7R",
+      "power_w": 0.0,
+      "current_a": 0.0
+    },
+    {
+      "source": "GRM21BR72A104KA01L",
+      "target": "CL21B104K100V",
+      "weight": 0.87,
+      "bidirectional": true,
+      "relation": "EQUIVALENT_MLCC",
+      "package": "0805",
+      "temp_grade": "INDUSTRIAL",
+      "voltage_v": 100.0,
+      "dielectric": "X7R",
+      "power_w": 0.0,
+      "current_a": 0.0
     }
   ],
   "eol_rules": [
@@ -308,5 +425,51 @@
     "max_free_energy": -0.45,
     "min_token_coverage": 0.35,
     "min_accept_probability": 0.38
-  }
+  },
+  "temp_grade_rules": [
+    {
+      "grade": "COMMERCIAL",
+      "min_c": 0,
+      "max_c": 70,
+      "aec_qualified": false,
+      "keywords": [
+        "COMMERCIAL",
+        "商业级"
+      ]
+    },
+    {
+      "grade": "INDUSTRIAL",
+      "min_c": -40,
+      "max_c": 85,
+      "aec_qualified": false,
+      "keywords": [
+        "INDUSTRIAL",
+        "工业级"
+      ]
+    },
+    {
+      "grade": "AUTOMOTIVE_G1",
+      "min_c": -40,
+      "max_c": 125,
+      "aec_qualified": true,
+      "keywords": [
+        "AEC-Q200",
+        "AECQ200",
+        "AEC-Q100",
+        "AECQ100",
+        "AUTOMOTIVE",
+        "车规"
+      ]
+    },
+    {
+      "grade": "MILITARY",
+      "min_c": -55,
+      "max_c": 125,
+      "aec_qualified": false,
+      "keywords": [
+        "MILITARY",
+        "军品"
+      ]
+    }
+  ]
 }

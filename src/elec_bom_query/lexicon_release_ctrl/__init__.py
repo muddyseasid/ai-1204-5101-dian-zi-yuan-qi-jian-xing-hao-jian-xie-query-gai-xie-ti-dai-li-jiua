@@ -10,6 +10,7 @@ from .contracts import (
     RankerPolicySpec,
     ReleaseCommitRequest,
     SynonymEdgeSpec,
+    TempGradeRuleSpec,
     VersionConflictError,
 )
 from .service import LexiconReleaseService
@@ -25,5 +26,6 @@ __all__ = [
     "RankerPolicySpec",
     "ReleaseCommitRequest",
     "SynonymEdgeSpec",
+    "TempGradeRuleSpec",
     "VersionConflictError",
 ]

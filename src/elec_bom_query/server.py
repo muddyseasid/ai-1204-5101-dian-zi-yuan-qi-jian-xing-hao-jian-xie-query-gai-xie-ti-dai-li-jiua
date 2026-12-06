@@ -149,8 +149,10 @@ class BomRequestHandler(BaseHTTPRequestHandler):
 
             if path == "/api/v1/normalize":
                 query = str(body.get("query", ""))
+                routing_key = str(body.get("routing_key", ""))
+                edition = pipe.releases.resolve_edition(routing_key=routing_key)
                 tok = pipe.tokenizer.tokenize(query)
-                norm = pipe.normalizer.normalize(tok)
+                norm = pipe.normalizer.normalize(tok, edition=edition)
                 self._send_json(
                     HTTPStatus.OK,
                     {
@@ -164,7 +166,7 @@ class BomRequestHandler(BaseHTTPRequestHandler):
                 query = str(body.get("query", ""))
                 routing_key = str(body.get("routing_key", ""))
                 edition = pipe.releases.resolve_edition(routing_key=routing_key)
-                norm = pipe.normalizer.normalize(pipe.tokenizer.tokenize(query))
+                norm = pipe.normalizer.normalize(pipe.tokenizer.tokenize(query), edition=edition)
                 tree = pipe.graph.expand(norm, edition)
                 self._send_json(
                     HTTPStatus.OK,
@@ -177,7 +179,7 @@ class BomRequestHandler(BaseHTTPRequestHandler):
                 eval_time = body.get("eval_time_utc")
                 routing_key = str(body.get("routing_key", ""))
                 edition = pipe.releases.resolve_edition(routing_key=routing_key)
-                norm = pipe.normalizer.normalize(pipe.tokenizer.tokenize(query))
+                norm = pipe.normalizer.normalize(pipe.tokenizer.tokenize(query), edition=edition)
                 tree = pipe.graph.expand(norm, edition)
                 comp = pipe.compliance.evaluate_tree(tree, edition, eval_time_utc=eval_time)
                 self._send_json(
@@ -191,11 +193,14 @@ class BomRequestHandler(BaseHTTPRequestHandler):
                 eval_time = body.get("eval_time_utc")
                 routing_key = str(body.get("routing_key", ""))
                 edition = pipe.releases.resolve_edition(routing_key=routing_key)
-                norm = pipe.normalizer.normalize(pipe.tokenizer.tokenize(query))
+                norm = pipe.normalizer.normalize(pipe.tokenizer.tokenize(query), edition=edition)
                 tree = pipe.graph.expand(norm, edition)
                 comp = pipe.compliance.evaluate_tree(tree, edition, eval_time_utc=eval_time)
                 ranking = pipe.ranker.rank(comp, norm, edition=edition)
-                self._send_json(HTTPStatus.OK, {"ranking": ranking.to_dict()})
+                self._send_json(
+                    HTTPStatus.OK,
+                    {"ranking": ranking.to_dict(), "cache": pipe.ranker.cache_telemetry().to_dict()},
+                )
                 return
 
             if path == "/api/v1/rewrite":

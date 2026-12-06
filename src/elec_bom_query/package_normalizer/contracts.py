@@ -133,6 +133,8 @@ class NormalizedPartQuery:
     package_spec: PackageSpec | None = None
     primary_quantity: ElectricalQuantity | None = None
     voltage_v: float | None = None
+    power_rating: ElectricalQuantity | None = None
+    current_rating: ElectricalQuantity | None = None
     tolerance_pct: float | None = None
     dielectric: str = ""
     temp_spec: TempRangeSpec | None = None
@@ -140,6 +142,16 @@ class NormalizedPartQuery:
     lookup_seeds: tuple[str, ...] = field(default_factory=tuple)
     token_coverage_ratio: float = 0.0
     notes: tuple[NormalizationNote, ...] = field(default_factory=tuple)
+
+    @property
+    def power_w(self) -> float | None:
+        """Normalized power rating in SI watts (``2W`` -> 2.0, ``500mW`` -> 0.5)."""
+        return self.power_rating.si_value if self.power_rating is not None else None
+
+    @property
+    def current_a(self) -> float | None:
+        """Normalized current rating in SI amperes (``500mA`` -> 0.5, ``3A`` -> 3.0)."""
+        return self.current_rating.si_value if self.current_rating is not None else None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -149,6 +161,8 @@ class NormalizedPartQuery:
             "package_spec": self.package_spec.to_dict() if self.package_spec else None,
             "primary_quantity": self.primary_quantity.to_dict() if self.primary_quantity else None,
             "voltage_v": self.voltage_v,
+            "power_rating": self.power_rating.to_dict() if self.power_rating else None,
+            "current_rating": self.current_rating.to_dict() if self.current_rating else None,
             "tolerance_pct": self.tolerance_pct,
             "dielectric": self.dielectric,
             "temp_spec": self.temp_spec.to_dict() if self.temp_spec else None,

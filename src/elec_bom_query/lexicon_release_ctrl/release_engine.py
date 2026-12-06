@@ -288,4 +288,5 @@ class LexiconReleaseEngine:
             added_eol_rules=tuple(sorted(right_rules - left_rules)),
             removed_eol_rules=tuple(sorted(left_rules - right_rules)),
             ranker_policy_changed=left.payload.ranker_policy.to_dict() != right.payload.ranker_policy.to_dict(),
+            temp_grade_rules_changed=left.payload.temp_grade_rules != right.payload.temp_grade_rules,
         )
